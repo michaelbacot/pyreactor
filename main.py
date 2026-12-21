@@ -6,38 +6,50 @@ BETA = 0.0065       # delayed neutrom fraction
 LAMBDA_GEN = 1.0e-5 # neutron generation time
 LAM = 0.08          # precursor decay constant
 
+P0 = 3000.0         # steady state 100% power
+TF0 = 600.0         # steady state feul temp
+TC0 = 300.0         # steady state cold leg temp
+TS = 270.0          # steady state steam temp
+MCP_F = 27.0        # feul heat capacity
+MCP_C = 1400.0      # coolant heat capacity
+ALPHA_F = -3.0e-5   # feul reactivity temp coefficient (dopplar)
+ALPHA_M = -2.0e-4   # moderator reactivity temp coefficient
+
+UA_FC = P0 / (TF0 - TC0)
+UA_S = P0 / (TC0 - TS)
+
 def rho(t):
     if t < 1.0:
         return 0.0
-    if t >= 1.0 and t < 5.0:
-        return 0.5 * BETA
     else:
-        return 0.0
+        return 0.1 * BETA
 
-def kinetics_rhs(t, y):
-    n, C = y
-    rho_t = rho(t)
+def plant_rhs(t, y):
+    n, C, Tf, Tc = y
 
-    dn_dt = ((rho_t - BETA) / LAMBDA_GEN) * n + LAM * C
+    rho_total = rho(t) + ALPHA_F * (Tf - TF0) + ALPHA_M * (Tc - TC0)
+
+    dn_dt = ((rho_total - BETA) / LAMBDA_GEN) * n + LAM * C
     dC_dt = (BETA / LAMBDA_GEN) * n - LAM * C
+    dTf_dt = (P0 * n - UA_FC * (Tf - Tc)) / MCP_F
+    dTc_dt = (UA_FC * (Tf - Tc) - UA_S * (Tc - TS)) / MCP_C
 
-    return [dn_dt, dC_dt]
+    return [dn_dt, dC_dt, dTf_dt, dTc_dt]
 
 def main():
     #initial values for neutron and precusor pops
     n0 = 1.0
     C0 = BETA * n0 / (LAMBDA_GEN * LAM)
-    y0 = [n0, C0]
+    y0 = [n0, C0, TF0, TC0]
 
     # verifying initial equalibirum, C ~8,000, dn = 0, dC = 0
     print(f"initial precursor population is {C0}")
-    print(f"change in neutron pop is {kinetics_rhs(0, y0)[0]}")
-    print(f"change in precursor pop is {kinetics_rhs(0, y0)[1]}")
+    print(plant_rhs(0, y0))
 
     # integration solver
     sol = solve_ivp(
-        kinetics_rhs,
-        t_span=(0, 60),
+        plant_rhs,
+        t_span=(0, 200),
         y0 = y0,
         method = "Radau",
         max_step = 0.01,
